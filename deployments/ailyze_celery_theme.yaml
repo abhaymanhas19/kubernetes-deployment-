@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ailyze-celery-theme-deployment
+  labels:
+    app: ailyze-celery-theme
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ailyze-celery-theme
+  template:
+    metadata:
+      labels:
+        app: ailyze-celery-theme
+    spec:
+      terminationGracePeriodSeconds: 120
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: celery-theme
+                operator: In
+                values:
+                - "true"
+      tolerations:
+      - key: "dedicated"
+        operator: "Equal"
+        value: "celery-theme"
+        effect: "NoSchedule"
+      containers:
+      - name: celery-theme
+        image: ailyzeregistery.azurecr.io/ailyze-django:latest
+        imagePullPolicy: Always
+        command: ["celery", "-A", "AILYZE", "worker", "-l", "info", "-Q", "themeandresearchquestion", "-n", "$(POD_NAME)-theme", "-Ofair"]  
+        env:
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        envFrom:
+          - secretRef:
+              name: ailyze-django-secrets
+        volumeMounts:
+        - name: app-source
+          mountPath: /usr/src/app 
+        resources:
+          requests:
+            memory: "3Gi"
+          limits:
+            memory: "7Gi"
+      volumes:
+      - name: app-source
+        persistentVolumeClaim:
+          claimName: ailyze-celeryworkers-pvc
+      imagePullSecrets:
+      - name: acr-secret
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ailyze-celery-theme-service
+spec:
+  selector:
+    app: ailyze-celery-theme
+  ports:
+    - protocol: TCP
+      port: 5555
+      targetPort: 5555
+  type: ClusterIP
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ailyze-celery-theme-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ailyze-celery-theme-deployment
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80  

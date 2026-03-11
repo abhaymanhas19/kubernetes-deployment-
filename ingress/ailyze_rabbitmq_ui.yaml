@@ -1,0 +1,27 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ailyze-rabbitmq-ingress
+  annotations:
+    cert-manager.io/cluster-issuer: ailyze-rabbitmq
+    nginx.ingress.kubernetes.io/enable-cors: "true"
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300" 
+spec:
+  ingressClassName: nginx
+  tls:
+  - hosts:
+    - rabbitmq.ailyze.com
+    secretName: ailyze-rabbitmq-ssl
+  rules:
+  - host: rabbitmq.ailyze.com
+    http: 
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: ailyze-rabbitmq-cluster-service
+            port:
+              number: 15672

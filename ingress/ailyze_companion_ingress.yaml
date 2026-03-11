@@ -1,0 +1,31 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ailyze-companion-ingress
+  namespace: uppy
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-new-companion
+    nginx.ingress.kubernetes.io/enable-cors: "true"
+    nginx.ingress.kubernetes.io/cors-allow-methods: "GET, POST, OPTIONS"
+    nginx.ingress.kubernetes.io/cors-allow-headers: "DNT,X-CustomHeader,Keep-Alive,User-Agent,X-Requested-With,If-Modified-Since,Cache-Control,Content-Type,Authorization,uppy-auth-token,authorization,content-type,tus-resumable,upload-length,upload-metadata,upload-offset,upload-defer-length"
+    nginx.ingress.kubernetes.io/cors-allow-origin: "https://next.ailyze.com,https://ailyze.com,https://localhost:3020,http://localhost:3020,https://www.ailyze.com"
+    nginx.ingress.kubernetes.io/cors-allow-credentials: "true"
+    nginx.ingress.kubernetes.io/cors-expose-headers: "location,upload-offset,upload-length,tus-resumable"
+spec:
+  ingressClassName: nginx
+  tls:
+  - hosts:
+    - uppycompanion.ailyze.com
+    secretName: ailyze-companion-ssl
+  rules:
+  - host: uppycompanion.ailyze.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: ailyze-companion-service
+            port:
+              number: 80
+  

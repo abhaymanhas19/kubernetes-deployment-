@@ -1,0 +1,68 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: healthcheck-email-alert
+spec:
+  schedule: "0 * * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+          - name: health-check
+            image: alpine:latest    
+            env:
+            - name: HEALTH_URL
+              valueFrom:
+                secretKeyRef:
+                  name: health-check-secret
+                  key: health_url   
+
+            - name: SMTP_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: health-check-secret
+                  key: smtp_host
+            - name: SMTP_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: health-check-secret
+                  key: smpt_port
+            - name: SMTP_USER
+              valueFrom:
+                secretKeyRef:
+                  name: health-check-secret
+                  key: smtp_user
+            - name: SMTP_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: health-check-secret
+                  key: smtp_pass
+            - name: EMAIL_TO
+              valueFrom:
+                secretKeyRef:
+                  name: health-check-secret
+                  key: email_to
+            command:
+            - /bin/sh
+            args:
+            - "-eux"
+            - "-c"
+            - |
+              apk add --no-cache curl msmtp ca-certificates
+
+
+              if ! curl -fsS "$HEALTH_URL"; then
+                  {
+                    printf "Subject: [ALERT] MyApp is DOWN\nFrom: %s\nTo: %s\n\nHealth check to %s failed at %s\n" \
+                      "$SMTP_USER" "$EMAIL_TO" "$HEALTH_URL" "$(date)"
+                  } | msmtp \
+                      --host="$SMTP_HOST" \
+                      --port="$SMTP_PORT" \
+                      --auth=on \
+                      --user="$SMTP_USER" \
+                      --passwordeval="echo $SMTP_PASS" \
+                      --read-envelope-from \
+                      "$EMAIL_TO"
+                fi
+          restartPolicy: OnFailure

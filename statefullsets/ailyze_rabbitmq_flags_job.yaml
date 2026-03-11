@@ -1,0 +1,71 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rabbitmq-enable-feature-flags
+  labels:
+    app: ailyze-rabbitmq-cluster
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app: ailyze-rabbitmq-cluster
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+      - name: flag-setter
+        image: rabbitmq:3.11-management
+        imagePullPolicy: IfNotPresent
+        securityContext:
+          runAsUser: 999
+          runAsGroup: 999
+        env:
+        - name: HOME
+          value: /var/lib/rabbitmq
+        - name: RABBITMQ_ERLANG_COOKIE
+          valueFrom:
+            secretKeyRef:
+              name: ailyze-secret
+              key: erlang-cookie
+        - name: TARGET_NODE
+          value: "rabbit@ailyze-rabbitmq-statefulset-0.ailyze-rabbitmq-headless.default.svc.cluster.local"
+        command:
+        - /bin/sh
+        - -c
+        - |
+          set -eu
+
+          # Ensure cookie is in $HOME so rabbitmqctl/diagnostics can find it
+          mkdir -p "${HOME}"
+          echo "${RABBITMQ_ERLANG_COOKIE}" > "${HOME}/.erlang.cookie"
+          chmod 600 "${HOME}/.erlang.cookie"
+
+          RBMC=/opt/rabbitmq/sbin/rabbitmqctl
+          RBMD=/opt/rabbitmq/sbin/rabbitmq-diagnostics
+          LONG="--longnames"
+
+          echo "Waiting for ${TARGET_NODE} to respond..."
+          i=0
+          until $RBMD $LONG -n "${TARGET_NODE}" -q ping; do
+            i=$((i+1))
+            if [ "$i" -ge 60 ]; then
+              echo "Timed out waiting for ${TARGET_NODE}"
+              exit 1
+            fi
+            sleep 5
+          done
+
+          echo "Enabling feature flags on ${TARGET_NODE} (cluster-wide)..."
+          for f in classic_mirrored_queue_version feature_flags_v2 direct_exchange_routing_v2 listener_records_in_ets tracking_records_in_ets; do
+            echo " - $f"
+            $RBMC $LONG -n "${TARGET_NODE}" enable_feature_flag "$f" || true
+          done
+
+          echo "Verifying enabled feature flags:"
+          $RBMC $LONG -n "${TARGET_NODE}" list_feature_flags || true
+
+          echo "Done."

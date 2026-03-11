@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ailyze-celery-compare-deployment
+  labels:
+    app: ailyze-celery-compare
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ailyze-celery-compare
+  template:
+    metadata:
+      labels:
+        app: ailyze-celery-compare
+    spec:
+      terminationGracePeriodSeconds: 120
+      containers:
+      - name: celery-compare
+        image: ailyzeregistery.azurecr.io/ailyze-django:latest
+        imagePullPolicy: Always
+        command: ["celery", "-A", "AILYZE", "worker", "-l", "info", "-Q", "compareviewpoint", "-n", "$(POD_NAME)-compare", "-Ofair"]
+        env:
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        envFrom:
+          - secretRef:
+              name: ailyze-django-secrets  
+        volumeMounts:
+        - name: app-source
+          mountPath: /usr/src/app 
+        resources:
+          requests:
+            memory: "3Gi"
+          limits:
+            memory: "5.5Gi"
+      volumes:
+      - name: app-source
+        persistentVolumeClaim:
+          claimName: ailyze-celeryworkers-pvc
+      imagePullSecrets:
+      - name: acr-secret
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ailyze-celery-compare-service
+spec:
+  selector:
+    app: ailyze-celery-compare
+  ports:
+    - protocol: TCP
+      port: 5555
+      targetPort: 5555
+  type: ClusterIP
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ailyze-celery-compare-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ailyze-celery-compare-deployment
+  minReplicas: 1
+  maxReplicas: 5
+  metrics:
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80

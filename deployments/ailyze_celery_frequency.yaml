@@ -1,0 +1,75 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ailyze-celery-addfile-deployment
+  labels:
+    app: ailyze-celery-addfile
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ailyze-celery-addfile
+  template:
+    metadata:
+      labels:
+        app: ailyze-celery-addfile
+    spec:
+      containers:
+      - name: celery-addfile
+        image: ailyzeregistery.azurecr.io/ailyze-django:latest
+        imagePullPolicy: Always
+        command: ["celery", "-A", "AILYZE", "worker", "-l", "info", "-Q", "addfilequeue", "-n", "$(POD_NAME)-addfilequeue", "-Ofair"]
+        env:
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        envFrom:
+          - secretRef:
+              name: ailyze-django-secrets
+        volumeMounts:
+        - name: app-source
+          mountPath: /usr/src/app 
+        resources:
+          requests:
+            memory: "2Gi"
+          limits:
+            memory: "4Gi"
+      volumes:
+      - name: app-source
+        persistentVolumeClaim:
+          claimName: ailyze-celeryworkers-pvc
+      imagePullSecrets:
+      - name: acr-secret
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ailyze-celery-addfile-service
+spec:
+  selector:
+    app: ailyze-celery-addfile
+  ports:
+    - protocol: TCP
+      port: 5555
+      targetPort: 5555
+  type: ClusterIP
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ailyze-celery-addfile-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ailyze-celery-addfile-deployment
+  minReplicas: 1
+  maxReplicas: 5
+  metrics:
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80

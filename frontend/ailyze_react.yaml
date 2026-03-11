@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ailyze-react-deployment
+  labels:
+    app: ailyze-react
+spec:
+  replicas: 2
+  minReadySeconds: 5
+  selector:
+    matchLabels:
+      app: ailyze-react
+  template:
+    metadata:
+      labels:
+        app: ailyze-react
+    spec:
+      containers:
+      - name: ailyze-web-app
+        image: ailyzeregistery.azurecr.io/ailyze-react:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 3020
+        command: ["npm", "start"] 
+        resources:
+          requests:
+            memory: "512Mi"
+          limits:
+            memory: "1Gi"
+      imagePullSecrets:
+      - name: acr-secret
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ailyze-react-service
+spec:
+  selector:
+    app: ailyze-react
+  ports:
+  - port: 80
+    name: http
+    targetPort: 3020
+  - port: 443
+    name: https
+    targetPort: 3020
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ailyze-react-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ailyze-react-deployment
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 60

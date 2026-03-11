@@ -1,0 +1,54 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ailyze-django-ingress
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/enable-cors: "true"
+    nginx.ingress.kubernetes.io/cors-allow-headers: "accept, accept-encoding, authorization, content-type, dnt, origin, user-agent, x-csrftoken, x-access-code, x-requested-with" 
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: "700M"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/upstream-keepalive-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-http-version: "1.1"
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      proxy_set_header Upgrade $http_upgrade;
+      proxy_set_header Connection "Upgrade";
+    nginx.ingress.kubernetes.io/websocket-services: "ailyze-django-bot-service"
+
+spec:
+  ingressClassName: nginx
+  tls:
+  - hosts:
+    - ai.ailyze.com
+    secretName: ailyze-django-ssl
+  rules:
+  - host: ai.ailyze.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: ailyze-django-service
+            port:
+              number: 80
+      - path: /ws
+        pathType: Prefix
+        backend:
+          service:
+            name: ailyze-django-bot-service
+            port:
+              number: 8001
+      - path: /bot
+        pathType: Prefix
+        backend:
+          service:
+            name: ailyze-django-bot-service
+            port:
+              number: 8001
+        
+
+  

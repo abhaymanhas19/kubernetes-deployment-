@@ -1,0 +1,90 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ailyze-celery-transcription-deployment
+  labels:
+    app: ailyze-celery-transcription
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ailyze-celery-transcription
+  template:
+    metadata:
+      labels:
+        app: ailyze-celery-transcription
+    spec:
+      terminationGracePeriodSeconds: 120
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: celery-trans
+                    operator: In
+                    values:
+                      - "true"
+      tolerations:
+        - key: "dedicated"
+          operator: "Equal"
+          value: "celery-trans"
+          effect: "NoSchedule"
+      containers:
+        - name: celery-transcription
+          image: ailyzeregistery.azurecr.io/ailyze-django:latest
+          imagePullPolicy: Always
+          command: ["celery", "-A", "AILYZE", "worker", "-l", "info", "-Q", "transcription", "-n", "$(POD_NAME)-transcription","--concurrency","1","-Ofair"]
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          envFrom:
+            - secretRef:
+                name: ailyze-django-secrets
+          volumeMounts:
+            - name: app-source
+              mountPath: /usr/src/app
+          resources:
+            requests:
+              memory: "3Gi"
+            limits:
+              memory: "6Gi"
+      volumes:
+        - name: app-source
+          persistentVolumeClaim:
+            claimName: ailyze-celeryworkers-pvc
+      imagePullSecrets:
+        - name: acr-secret
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ailyze-celery-transcription-service
+spec:
+  selector:
+    app: ailyze-celery-transcription
+  ports:
+    - protocol: TCP
+      port: 5555
+      targetPort: 5555
+  type: ClusterIP
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ailyze-celery-transcription-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ailyze-celery-transcription-deployment
+  minReplicas: 1
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80

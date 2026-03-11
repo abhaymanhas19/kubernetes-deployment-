@@ -1,0 +1,22 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ailyze-migrate-job
+spec:
+  template:
+    metadata:
+      labels:
+        app: ailyze-migrate-job
+    spec:
+      containers:
+      - name: migrate
+        image: ailyzeregistery.azurecr.io/ailyze-django:latest
+        imagePullPolicy: Always
+        command: ["python", "manage.py", "migrate"]
+        envFrom:
+          - secretRef:
+              name: ailyze-django-secrets
+      imagePullSecrets:
+      - name: acr-secret
+      restartPolicy: OnFailure
+  backoffLimit: 4

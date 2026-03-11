@@ -1,0 +1,46 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ailyze-voice-interview-deployment
+  labels: 
+    app: ailyze-voice-interview
+spec:
+  replicas: 2
+  selector:
+    matchLabels: 
+      app: ailyze-voice-interview
+  template: 
+    metadata:
+      lables: 
+        app: ailyze-voice-interview
+    spec:
+      containers:
+      - name: ailyze-voice-interview
+        image: ailyzeregistery.azurecr.io/ailyze-django:latest
+        imagePullPolicy: Always
+        command: ["python","voiceinterview/agent.py","start"]
+        resources:  
+          requests: 
+            memory: 2Gi
+          limit:  
+            memory: 4Gi
+
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ailyze-voice-inteview-hpa
+spec:
+  scaleTargetRef: 
+    apiVersion: apps/v2
+    kind: Deployment
+    name: ailyze-voice-interview-deployment
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
