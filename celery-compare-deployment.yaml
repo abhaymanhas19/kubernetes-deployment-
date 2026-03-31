@@ -1,0 +1,124 @@
+# Celery worker for 'compareviewpoint' queue — production hardened
+# Replaces your existing ailyze-celery-compare-deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ailyze-celery-compare-deployment
+  labels:
+    app: ailyze-celery-compare
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ailyze-celery-compare
+  template:
+    metadata:
+      labels:
+        app: ailyze-celery-compare
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
+    spec:
+      terminationGracePeriodSeconds: 18300
+      containers:
+      - name: celery-compare
+        image: ailyzeregistery.azurecr.io/ailyze-django:latest
+        imagePullPolicy: Always
+        command:
+        - celery
+        - -A
+        - AILYZE
+        - worker
+        - -l
+        - info
+        - -Q
+        - compareviewpoint
+        - -n
+        - $(POD_NAME)-compare
+        - -Ofair
+        env:
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: CELERY_HEALTH_PORT
+          value: "8001"
+        - name: CELERY_METRICS_PORT
+          value: "9090"
+        envFrom:
+        - secretRef:
+            name: ailyze-django-secrets
+        ports:
+        - containerPort: 8001
+          name: health
+        - containerPort: 9090
+          name: metrics
+        livenessProbe:
+          httpGet:
+            path: /livez
+            port: 8001
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: 8001
+          initialDelaySeconds: 10
+          periodSeconds: 15
+          timeoutSeconds: 10
+          failureThreshold: 2
+        lifecycle:
+          preStop:
+            exec:
+              command:
+              - celery
+              - -A
+              - AILYZE
+              - control
+              - cancel_consumer
+              - compareviewpoint
+        resources:
+          requests:
+            memory: "3Gi"
+          limits:
+            memory: "5.5Gi"
+        volumeMounts:
+        - name: app-source
+          mountPath: /usr/src/app
+      volumes:
+      - name: app-source
+        persistentVolumeClaim:
+          claimName: ailyze-celeryworkers-pvc
+      imagePullSecrets:
+      - name: acr-secret
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ailyze-celery-compare-service
+spec:
+  selector:
+    app: ailyze-celery-compare
+  ports:
+  - name: health
+    protocol: TCP
+    port: 8001
+    targetPort: 8001
+  - name: metrics
+    protocol: TCP
+    port: 9090
+    targetPort: 9090
+  type: ClusterIP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ailyze-celery-compare-pdb
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: ailyze-celery-compare

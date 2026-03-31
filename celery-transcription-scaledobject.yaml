@@ -1,0 +1,40 @@
+# KEDA ScaledObject for the 'transcription' queue
+#
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: ailyze-celery-transcription-scaler
+spec:
+  scaleTargetRef:
+    name: ailyze-celery-transcription-deployment
+  minReplicaCount: 1
+  maxReplicaCount: 8
+  cooldownPeriod: 300
+  advanced:
+    restoreToOriginalReplicaCount: true
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 300
+          policies:
+          - type: Pods
+            value: 1
+            periodSeconds: 120
+        scaleUp:
+          stabilizationWindowSeconds: 30
+          policies:
+          - type: Pods
+            value: 3
+            periodSeconds: 60
+  triggers:
+  - type: rabbitmq
+    metadata:
+      queueName: transcription
+      mode: QueueLength
+      value: "3"
+    authenticationRef:
+      name: rabbitmq-trigger-auth
+  - type: memory
+    metadata:
+      type: Utilization
+      value: "80"

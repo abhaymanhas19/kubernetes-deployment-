@@ -1,0 +1,15 @@
+# RabbitMQ connection secret for KEDA triggers
+#
+# Create the secret first:
+#   kubectl create secret generic rabbitmq-secret \
+#     --from-literal=host="amqp://<RABBITMQ_USER>:<RABBITMQ_PASSWORD>@<RABBITMQ_HOST>:5672/"
+#
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: rabbitmq-trigger-auth
+spec:
+  secretTargetRef:
+  - parameter: host
+    name: rabbitmq-secret
+    key: host

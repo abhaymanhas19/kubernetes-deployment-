@@ -1,0 +1,139 @@
+# =============================================================================
+# Template: Celery Worker Deployment with production hardening
+#
+# Copy this for each queue and replace:
+#   {{QUEUE_NAME}}      → celery, addfilequeue, themeandresearchquestion, etc.
+#   {{APP_LABEL}}       → ailyze-celery-default, ailyze-celery-addfile, etc.
+#   {{DEPLOYMENT_NAME}} → ailyze-celery-default-deployment, etc.
+#   {{WORKER_NAME}}     → celery-default, celery-addfile, etc.
+#   {{CONCURRENCY}}     → number of worker threads (e.g. 10)
+#   {{MEM_REQUEST}}     → e.g. 3Gi
+#   {{MEM_LIMIT}}       → e.g. 5.5Gi
+#
+# Changes from your current manifests:
+#   1. Added livenessProbe + readinessProbe on port 8001
+#   2. Added Prometheus metrics annotations on port 9090
+#   3. terminationGracePeriodSeconds: 18300 (5h + 5min for long tasks)
+#   4. preStop hook for graceful Celery shutdown
+#   5. PodDisruptionBudget to prevent unsafe evictions
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{DEPLOYMENT_NAME}}
+  labels:
+    app: {{APP_LABEL}}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{APP_LABEL}}
+  template:
+    metadata:
+      labels:
+        app: {{APP_LABEL}}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
+    spec:
+      # Allow 5h + 5min for the longest possible task to drain on shutdown
+      terminationGracePeriodSeconds: 18300
+      containers:
+      - name: {{WORKER_NAME}}
+        image: ailyzeregistery.azurecr.io/ailyze-django:latest
+        imagePullPolicy: Always
+        command:
+        - celery
+        - -A
+        - AILYZE
+        - worker
+        - -l
+        - info
+        - -Q
+        - {{QUEUE_NAME}}
+        - -n
+        - $(POD_NAME)-{{WORKER_NAME}}
+        - -Ofair
+        - -c
+        - "{{CONCURRENCY}}"
+        env:
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: CELERY_HEALTH_PORT
+          value: "8001"
+        - name: CELERY_METRICS_PORT
+          value: "9090"
+        envFrom:
+        - secretRef:
+            name: ailyze-django-secrets
+        ports:
+        - containerPort: 8001
+          name: health
+          protocol: TCP
+        - containerPort: 9090
+          name: metrics
+          protocol: TCP
+
+        # ── Liveness: is the worker process alive and not stuck? ──
+        # If this fails 3 times, K8s kills and restarts the pod.
+        livenessProbe:
+          httpGet:
+            path: /livez
+            port: 8001
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+
+        # ── Readiness: is the worker connected to the broker? ──
+        # If this fails, K8s stops routing tasks to this pod.
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: 8001
+          initialDelaySeconds: 10
+          periodSeconds: 15
+          timeoutSeconds: 10
+          failureThreshold: 2
+
+        # ── Graceful shutdown: stop accepting tasks, drain active ones ──
+        lifecycle:
+          preStop:
+            exec:
+              command:
+              - celery
+              - -A
+              - AILYZE
+              - control
+              - cancel_consumer
+              - {{QUEUE_NAME}}
+
+        resources:
+          requests:
+            memory: "{{MEM_REQUEST}}"
+          limits:
+            memory: "{{MEM_LIMIT}}"
+
+        volumeMounts:
+        - name: app-source
+          mountPath: /usr/src/app
+      volumes:
+      - name: app-source
+        persistentVolumeClaim:
+          claimName: ailyze-celeryworkers-pvc
+      imagePullSecrets:
+      - name: acr-secret
+---
+# Prevent K8s from evicting all worker pods at once during node drains
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{DEPLOYMENT_NAME}}-pdb
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: {{APP_LABEL}}

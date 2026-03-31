@@ -1,0 +1,46 @@
+# KEDA ScaledObject for the default 'celery' queue
+# Replaces the existing memory-only HPA
+#
+# Prerequisites:
+#   1. KEDA installed: helm install keda kedacore/keda --namespace keda
+#   2. RabbitMQ secret created (see rabbitmq-trigger-auth.yaml)
+#   3. Delete existing HPA: kubectl delete hpa <celery-default-hpa-name>
+#
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: ailyze-celery-default-scaler
+spec:
+  scaleTargetRef:
+    name: ailyze-celery-default-deployment
+  minReplicaCount: 1
+  maxReplicaCount: 10
+  cooldownPeriod: 300
+  advanced:
+    restoreToOriginalReplicaCount: true
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 300
+          policies:
+          - type: Pods
+            value: 1
+            periodSeconds: 120
+        scaleUp:
+          stabilizationWindowSeconds: 30
+          policies:
+          - type: Pods
+            value: 3
+            periodSeconds: 60
+  triggers:
+  - type: rabbitmq
+    metadata:
+      queueName: celery
+      mode: QueueLength
+      value: "5"
+    authenticationRef:
+      name: rabbitmq-trigger-auth
+  - type: memory
+    metadata:
+      type: Utilization
+      value: "80"
